@@ -1,0 +1,31 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+  Project global styles and small utilities.
+
+  IMPORTANT: Do NOT define a custom .sr-only rule that uses `@apply sr-only`.
+  That creates a circular dependency because Tailwind's `sr-only` utility is itself
+  named `sr-only`. Instead we define a different class name `.visually-hidden`
+  which applies the built-in `sr-only` utility.
+*/
+
+html, body, #root {
+  height: 100%;
+}
+
+body {
+  /* light and dark theme defaults */
+  @apply bg-gray-50 text-gray-900 antialiased;
+  /* dark mode support */
+  /* Use `dark:` utilities inline where needed in components; set default colors here */
+}
+
+/*
+  Use this class in markup or via the VisuallyHidden component.
+  This avoids creating a circular dependency with Tailwind's utility named `sr-only`.
+*/
+.visually-hidden {
+  @apply sr-only;
+}
