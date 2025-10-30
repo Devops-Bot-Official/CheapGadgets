@@ -1,0 +1,18 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Basic app styles to keep consistent visual rhythm */
+:root{
+  --bg: #f8fafc;
+  --muted: #64748b;
+}
+
+body{
+  background-color: var(--bg);
+}
+
+/* small utility to center pages */
+.container {
+  @apply max-w-5xl mx-auto px-4 sm:px-6;
+}
