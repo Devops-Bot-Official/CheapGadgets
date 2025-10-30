@@ -1,32 +1,26 @@
-import React, { useCallback, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import AccessoryCard from './AccessoryCard'
 import type { Product } from '../data/accessories'
 import Filters, { FiltersState } from './Filters'
-import usePaginatedFetch from '../hooks/usePaginatedFetch'
 import Pagination from './Pagination'
+import ErrorBanner from './ErrorBanner'
 
 interface AccessoryListProps {
   items?: Product[]
+  pageSize?: number
 }
 
-export default function AccessoryList({ items: itemsProp }: AccessoryListProps) {
+export default function AccessoryList({ items: itemsProp, pageSize = 9 }: AccessoryListProps) {
   // If items are supplied via props, component acts as a pure list + filters
-  // Otherwise it fetches paginated data from the API using usePaginatedFetch
+  // Otherwise it fetches paginated data from the API and falls back to local data when the API is unavailable.
 
   const useRemote = !itemsProp
 
-  const {
-    items: fetchedItems,
-    total,
-    page,
-    totalPages,
-    setPage,
-    loading,
-    error,
-    fetchAll,
-    fetchedAll,
-  } = usePaginatedFetch('/api/accessories', 9)
+  const [remoteItems, setRemoteItems] = useState<Product[] | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
+  // Filters state used in either mode
   const [filters, setFilters] = useState<FiltersState>({
     search: '',
     material: undefined,
@@ -37,121 +31,196 @@ export default function AccessoryList({ items: itemsProp }: AccessoryListProps) 
     searchAll: false,
   })
 
-  const onFiltersChange = useCallback((f: FiltersState) => {
-    setFilters(f)
-    // If user toggled searchAll, trigger fetchAll when using remote data
-    if (useRemote && f.searchAll) {
-      // fetchAll includes all pages and sets fetchedAll flag
-      // show a warning is handled by UI (outside) - here we call fetchAll
-      fetchAll(f.search || undefined)
-    }
-  }, [useRemote, fetchAll])
+  // pagination state
+  const [page, setPage] = useState(1)
 
-  // Determine which dataset to filter: prop items OR fetched items. If remote & searchAll fetchedAll is true we will filter the fetched all items.
-  const baseItems = useRemote ? fetchedItems : (itemsProp || [])
+  // Combine source items
+  const sourceItems = useMemo(() => {
+    if (itemsProp) return itemsProp
+    return remoteItems || []
+  }, [itemsProp, remoteItems])
 
-  const availableMaterials = useMemo(() => {
-    const set = new Set<string>()
-    baseItems.forEach((i) => i.material && set.add(i.material))
-    return Array.from(set).sort()
-  }, [baseItems])
+  // Filtering logic (simple client-side filters)
+  const filteredItems = useMemo(() => {
+    const s = filters.search.trim().toLowerCase()
+    return sourceItems.filter((p) => {
+      if (s) {
+        const hay = [p.name, p.title, p.category, p.material, ...(p.tags || [])].filter(Boolean).join(' ').toLowerCase()
+        if (filters.searchAll) {
+          if (!hay.includes(s)) return false
+        } else {
+          // match either name/title
+          if (!p.name.toLowerCase().includes(s) && !(p.title || '').toLowerCase().includes(s)) return false
+        }
+      }
 
-  const availableCategories = useMemo(() => {
-    const set = new Set<string>()
-    baseItems.forEach((i) => i.category && set.add(i.category))
-    return Array.from(set).sort()
-  }, [baseItems])
-
-  const availableTags = useMemo(() => {
-    const set = new Set<string>()
-    baseItems.forEach((i) => i.tags?.forEach((t) => set.add(t)))
-    return Array.from(set).sort()
-  }, [baseItems])
-
-  const applyFilters = useCallback((list: Product[]) => {
-    const s = (filters.search || '').trim().toLowerCase()
-    return list.filter((p) => {
       if (filters.material && p.material !== filters.material) return false
       if (filters.category && p.category !== filters.category) return false
-      if (filters.minPrice != null && typeof filters.minPrice === 'number') {
-        if ((p.price ?? 0) < filters.minPrice) return false
-      }
-      if (filters.maxPrice != null && typeof filters.maxPrice === 'number') {
-        if ((p.price ?? 0) > filters.maxPrice) return false
-      }
+      if (filters.minPrice != null && p.price < filters.minPrice) return false
+      if (filters.maxPrice != null && p.price > filters.maxPrice) return false
       if (filters.tags && filters.tags.length > 0) {
-        const hasAll = filters.tags.every((t) => (p.tags || []).includes(t))
-        if (!hasAll) return false
+        if (!p.tags || !filters.tags.every((t) => p.tags!.includes(t))) return false
       }
-      if (s) {
-        const hay = `${p.name || ''} ${p.title || ''} ${p.description || ''}`.toLowerCase()
-        if (!hay.includes(s)) return false
-      }
+
       return true
     })
-  }, [filters])
+  }, [sourceItems, filters])
 
-  const filteredItems = useMemo(() => applyFilters(baseItems), [baseItems, applyFilters])
+  const total = filteredItems.length
+  const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
-  // When using remote paginated mode and not searchAll we only show the filtered items for the current page (already loaded in fetchedItems)
-  // When searchAll & fetchedAll true we show filteredItems across all items
-  const displayedItems = filteredItems
+  // Reset page when filters change
+  useEffect(() => setPage(1), [filters])
 
-  if (!displayedItems || displayedItems.length === 0) {
-    return (
-      <div className="py-12">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-4 gap-6">
-          <div className="col-span-1">
-            <Filters
-              availableMaterials={availableMaterials}
-              availableCategories={availableCategories}
-              availableTags={availableTags}
-              initial={filters}
-              onChange={onFiltersChange}
-            />
-          </div>
-          <div className="col-span-3 bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-6 text-center text-gray-500 dark:text-gray-300">
-            {loading ? 'Loading accessories...' : (error ? `Error: ${error}` : 'No accessories found.')}
-          </div>
-        </div>
-      </div>
-    )
+  // Paged items for rendering
+  const pagedItems = useMemo(() => {
+    const start = (page - 1) * pageSize
+    return filteredItems.slice(start, start + pageSize)
+  }, [filteredItems, page, pageSize])
+
+  useEffect(() => {
+    if (!useRemote) return
+
+    let mounted = true
+    async function load() {
+      setLoading(true)
+      setError(null)
+      try {
+        const res = await fetch('/api/accessories')
+        if (res.ok) {
+          const json = await res.json()
+          // Accept either raw array or { items: [...] }
+          const data: Product[] = Array.isArray(json) ? json : json.items || []
+          if (mounted) setRemoteItems(data)
+        } else {
+          // If the API returns 404, fallback to local dataset
+          if (res.status === 404) {
+            // dynamic import local fallback
+            const mod = await import('../data/accessories')
+            if (mounted) setRemoteItems(mod.default)
+          } else {
+            // other non-ok responses -> surface error
+            const text = await res.text().catch(() => res.statusText || 'Fetch error')
+            throw new Error(text || `Request failed (${res.status})`)
+          }
+        }
+      } catch (e: any) {
+        // Last resort: try local fallback if not already set
+        try {
+          const mod = await import('../data/accessories')
+          if (mounted && (!remoteItems || remoteItems.length === 0)) {
+            setRemoteItems(mod.default)
+            setError(`Failed to load remote data: ${e?.message || 'unknown'}. Showing local demo data.`)
+          }
+        } catch (inner) {
+          if (mounted) setError(e?.message || String(e))
+        }
+      } finally {
+        if (mounted) setLoading(false)
+      }
+    }
+
+    load()
+
+    return () => {
+      mounted = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [useRemote])
+
+  // Retry handler to re-fetch remote data
+  const handleRetry = () => {
+    setRemoteItems(null)
+    setError(null)
+    setLoading(false)
+    // Trigger effect by toggling a small state - simplest is to call fetch again directly
+    if (useRemote) {
+      ;(async () => {
+        setLoading(true)
+        setError(null)
+        try {
+          const res = await fetch('/api/accessories')
+          if (res.ok) {
+            const json = await res.json()
+            const data: Product[] = Array.isArray(json) ? json : json.items || []
+            setRemoteItems(data)
+          } else if (res.status === 404) {
+            const mod = await import('../data/accessories')
+            setRemoteItems(mod.default)
+            setError('API returned 404 — using local demo data')
+          } else {
+            const text = await res.text().catch(() => res.statusText || 'Fetch error')
+            throw new Error(text || `Request failed (${res.status})`)
+          }
+        } catch (e: any) {
+          setError(e?.message || String(e))
+        } finally {
+          setLoading(false)
+        }
+      })()
+    }
   }
 
   return (
-    <div className="py-8">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-4 gap-6">
-        <div className="col-span-1">
-          <Filters
-            availableMaterials={availableMaterials}
-            availableCategories={availableCategories}
-            availableTags={availableTags}
-            initial={filters}
-            onChange={onFiltersChange}
-          />
+    <section>
+      <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4 md:gap-6 mb-6">
+        <div className="flex-1">
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white">Accessories</h2>
+          <p className="text-sm text-slate-500 dark:text-slate-300 mt-1">Browse our curated selection of accessories.</p>
         </div>
 
-        <div className="col-span-3">
-          {useRemote && filters.searchAll && !fetchedAll && (
-            <div className="mb-4 p-3 rounded-md bg-yellow-50 text-yellow-700 dark:bg-yellow-900/40">
-              Search-all is enabled — fetching all pages may be slow for large catalogs. Results will be filtered client-side once loaded.
+        <div className="w-full md:w-80">
+          <Filters
+            initial={{
+              search: '',
+              material: undefined,
+              category: undefined,
+              minPrice: null,
+              maxPrice: null,
+              tags: [],
+              searchAll: false,
+            }}
+            onChange={(s) => setFilters(s)}
+            availableMaterials={Array.from(new Set((sourceItems || []).map((i) => i.material).filter(Boolean)) as string[])}
+            availableCategories={Array.from(new Set((sourceItems || []).map((i) => i.category).filter(Boolean)) as string[])}
+            availableTags={Array.from(new Set((sourceItems || []).flatMap((i) => i.tags || []).filter(Boolean)) as string[])}
+          />
+        </div>
+      </div>
+
+      {error ? (
+        <div className="mb-4">
+          <ErrorBanner title="Failed to fetch accessories" message={error} onRetry={handleRetry} />
+        </div>
+      ) : null}
+
+      {loading && (!remoteItems || remoteItems.length === 0) ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {Array.from({ length: pageSize }).map((_, i) => (
+            <div key={i} className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-4 animate-pulse h-56" />
+          ))}
+        </div>
+      ) : (
+        <>
+          {pagedItems.length === 0 ? (
+            <div className="py-12 flex flex-col items-center justify-center rounded-2xl bg-white dark:bg-gray-800 shadow-sm">
+              <img src={`https://picsum.photos/seed/accessories-empty/800/400`} alt="No accessories" className="w-full max-w-xl object-cover rounded-lg mb-6" />
+              <h3 className="text-lg font-semibold text-slate-900 dark:text-white">No accessories found</h3>
+              <p className="text-sm text-slate-500 dark:text-slate-300 mt-2">Try adjusting filters or search to find what you're looking for.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {pagedItems.map((p) => (
+                <AccessoryCard key={p.id} product={p} />
+              ))}
             </div>
           )}
 
-          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {displayedItems.map((p) => (
-              <AccessoryCard key={p.id} product={p} />
-            ))}
-          </section>
-
           <div className="mt-6">
-            {/* Show pagination only when using remote paginated mode and not in fetchedAll searchAll mode */}
-            {useRemote && !filters.searchAll && (
-              <Pagination currentPage={page} totalPages={Math.max(1, Math.ceil((total ?? fetchedItems.length) / 9))} onPageChange={(p) => setPage(p)} />
-            )}
+            <Pagination currentPage={page} totalPages={totalPages} onPageChange={(p) => setPage(p)} />
           </div>
-        </div>
-      </div>
-    </div>
+        </>
+      )}
+    </section>
   )
 }

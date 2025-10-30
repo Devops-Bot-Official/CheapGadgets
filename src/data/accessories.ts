@@ -1,60 +1,31 @@
 export interface Product {
-  id: string
+  id: string | number
   name: string
   title?: string
-  description?: string
+  category?: string
+  material?: string
   price: number
-  image: string
-  category: string
+  currency?: string
+  tags?: string[]
+  image?: string
+  description?: string
 }
 
-// Accessories dataset - only accessories here, with clear titles and accessory-specific images
-const accessories: Product[] = [
-  {
-    id: 'a1',
-    name: 'USB-C Charging Cable',
-    title: 'Durable USB-C Fast Charger Cable',
-    description: '1.5m braided USB-C cable for fast charging and data transfer.',
-    price: 9.99,
-    image: 'https://picsum.photos/seed/accessory-a1/800/600',
-    category: 'accessory',
-  },
-  {
-    id: 'a2',
-    name: 'Magnetic Phone Mount',
-    title: 'MagSafe-Compatible Magnetic Car Mount',
-    description: 'Secure magnetic phone mount for dashboard and vents.',
-    price: 14.99,
-    image: 'https://picsum.photos/seed/accessory-a2/800/600',
-    category: 'accessory',
-  },
-  {
-    id: 'a3',
-    name: 'Wireless Earbud Tips',
-    title: 'Memory Foam Earbud Tips (3 pairs)',
-    description: 'Comfortable memory foam tips to improve fit and sound isolation.',
-    price: 6.5,
-    image: 'https://picsum.photos/seed/accessory-a3/800/600',
-    category: 'accessory',
-  },
-  {
-    id: 'a4',
-    name: 'Laptop Sleeve',
-    title: '13-14 inch Protective Laptop Sleeve',
-    description: 'Slim neoprene sleeve with soft lining and zipper.',
-    price: 19.99,
-    image: 'https://picsum.photos/seed/accessory-a4/800/600',
-    category: 'accessory',
-  },
-  {
-    id: 'a5',
-    name: 'Bluetooth Tracker',
-    title: 'Tile-like Bluetooth Item Tracker',
-    description: 'Small Bluetooth tracker for keys, bags and more.',
-    price: 12.99,
-    image: 'https://picsum.photos/seed/accessory-a5/800/600',
-    category: 'accessory',
-  },
-]
+// Seeded demo dataset (used as a local fallback when API is unavailable)
+const accessories: Product[] = Array.from({ length: 12 }).map((_, i) => {
+  const id = i + 1
+  return {
+    id,
+    name: `Accessory ${id}`,
+    title: id % 3 === 0 ? `Limited Edition Accessory ${id}` : undefined,
+    category: ['Cables', 'Cases', 'Chargers', 'Adapters'][i % 4],
+    material: ['Plastic', 'Aluminum', 'Silicone'][i % 3],
+    price: Math.round((5 + Math.random() * 95) * 100) / 100,
+    currency: 'USD',
+    tags: id % 2 === 0 ? ['popular'] : ['new'],
+    image: `https://picsum.photos/seed/product-${id}/800/600`,
+    description: `This is a short description for accessory ${id}. A reliable, affordable accessory for everyday use.`,
+  }
+})
 
 export default accessories
